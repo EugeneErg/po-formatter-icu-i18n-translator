@@ -1,0 +1,62 @@
+{
+  "name": "eugene-erg/po-formatter-icu-i18n-translator",
+  "description": "gettext PO files for eugene-erg/icu-i18n-translator: plural forms by the file's own Plural-Forms formula, printf formats, comments and flags kept",
+  "type": "library",
+  "license": "MIT",
+  "autoload": {
+    "psr-4": {
+      "EugeneErg\\PoFormatterIcuI18nTranslator\\": "src/"
+    }
+  },
+  "minimum-stability": "stable",
+  "require": {
+    "php": "^8.2",
+    "ext-intl": "*",
+    "eugene-erg/icu-i18n-translator": "^3.1",
+    "eugene-erg/icu-message-format-parser": "^2.0.3",
+    "eugene-erg/printf-format-parser": "^1.0",
+    "eugene-erg/string-parser": "^1.1",
+    "gettext/languages": "^2.10"
+  },
+  "config": {
+    "allow-plugins": {
+      "phpstan/extension-installer": true
+    },
+    "sort-packages": true
+  },
+  "require-dev": {
+    "laravel/pint": "^1.32",
+    "phpstan/extension-installer": "^1.4",
+    "phpstan/phpstan": "^2.2",
+    "phpstan/phpstan-deprecation-rules": "^2.0",
+    "phpstan/phpstan-phpunit": "^2.1",
+    "phpstan/phpstan-strict-rules": "^2.1",
+    "phpunit/phpunit": "^12.5"
+  },
+  "scripts": {
+    "lint": "pint --test",
+    "fix": "pint",
+    "analyse": "phpstan analyse --memory-limit=1G",
+    "test": "phpunit",
+    "coverage": "XDEBUG_MODE=coverage phpunit --coverage-text --coverage-filter src",
+    "check": [
+      "@lint",
+      "@analyse",
+      "@test"
+    ]
+  },
+  "keywords": [
+    "gettext",
+    "po",
+    "pot",
+    "i18n",
+    "icu",
+    "translation",
+    "plural-forms"
+  ],
+  "autoload-dev": {
+    "psr-4": {
+      "Tests\\": "tests/"
+    }
+  }
+}
