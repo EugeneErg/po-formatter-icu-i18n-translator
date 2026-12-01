@@ -5,16 +5,18 @@ declare(strict_types=1);
 namespace Tests;
 
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\FilePathContainer;
+use EugeneErg\IcuI18nTranslator\DataTransferObjects\Message;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationFile;
 use EugeneErg\IcuI18nTranslator\FileLanguages;
 use EugeneErg\IcuI18nTranslator\Testing\InMemoryTranslator;
-use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Types;
 use EugeneErg\ICUMessageFormatParser\Parser;
 use EugeneErg\PoFormatterIcuI18nTranslator\Exceptions\PoException;
 use EugeneErg\PoFormatterIcuI18nTranslator\PoFormatter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+
+use function strlen;
 
 /**
  * @internal
@@ -29,7 +31,7 @@ final class PoFormatterTest extends TestCase
      */
     private static function file(array $source, array $russian): TranslationFile
     {
-        $parse = static fn (string $icu): Types => (new Parser())->parse($icu);
+        $parse = static fn (string $icu): Message => new Message((new Parser())->parse($icu));
 
         return new TranslationFile('en', ['en' => new FilePathContainer(array_map($parse, $source)), 'ru' => new FilePathContainer(array_map($parse, $russian))]);
     }
@@ -39,7 +41,7 @@ final class PoFormatterTest extends TestCase
      */
     private static function plain(FilePathContainer $tree): array
     {
-        return array_map('strval', array_filter($tree->children, static fn (FilePathContainer|Types $child): bool => $child instanceof Types));
+        return array_map(static fn (Message $child): string => (string) $child->types, array_filter($tree->children, static fn (FilePathContainer|Message $child): bool => $child instanceof Message));
     }
 
     #[Test]
@@ -51,11 +53,45 @@ final class PoFormatterTest extends TestCase
     }
 
     #[Test]
+    public function msgctxtIsTheContextAndExtractedCommentsAreTheNote(): void
+    {
+        $po = "msgid \"\"\nmsgstr \"Language: fr\\n\"\n\n"
+            . "#  translator comment\n#. A button\n#.\n#. on the toolbar\n#: src/a.php:1\nmsgctxt \"menu\"\nmsgid \"Open\"\nmsgstr \"Ouvrir\"\n\n"
+            . "msgid \"Close\"\nmsgstr \"\"\n";
+        $file = (new PoFormatter())->parse($po, 'fr');
+
+        foreach (['en', 'fr'] as $locale) {
+            $open = $file->trees[$locale]->children["menu\x04Open"] ?? null;
+            $this->assertInstanceOf(Message::class, $open);
+            $this->assertSame('menu', $open->context);
+            $this->assertSame("A button\n\non the toolbar", $open->note);
+        }
+
+        $close = $file->trees['en']->children['Close'] ?? null;
+        $this->assertInstanceOf(Message::class, $close);
+        $this->assertNull($close->context);
+        $this->assertNull($close->note);
+    }
+
+    #[Test]
+    public function aNewEntryGetsItsNoteAsExtractedComments(): void
+    {
+        $file = new TranslationFile('en', ['en' => new FilePathContainer([
+            "menu\x04Open %d" => new Message((new Parser())->parse('Open {arg1_d}'), 'menu', "A button\n\non the toolbar"),
+        ])]);
+
+        $this->assertSame(
+            "#. A button\n#.\n#. on the toolbar\n#, c-format\nmsgctxt \"menu\"\nmsgid \"Open %d\"\nmsgstr \"\"\n",
+            substr((new PoFormatter())->format($file), strlen("msgid \"\"\nmsgstr \"\"\n\"MIME-Version: 1.0\\n\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Content-Transfer-Encoding: 8bit\\n\"\n\n")),
+        );
+    }
+
+    #[Test]
     public function updatingWithoutATranslationLeavesTheEntry(): void
     {
         $base = "msgid \"a\"\nmsgstr \"\"\n";
 
-        $this->assertSame($base, (new PoFormatter())->formatOver(new TranslationFile('en', ['en' => new FilePathContainer(['a' => (new Parser())->parse('a')])]), $base));
+        $this->assertSame($base, (new PoFormatter())->formatOver(new TranslationFile('en', ['en' => new FilePathContainer(['a' => new Message((new Parser())->parse('a'))])]), $base));
         $this->assertSame($base, (new PoFormatter())->formatOver(self::file(['a' => 'a'], []), $base));
     }
 
@@ -187,8 +223,8 @@ final class PoFormatterTest extends TestCase
     public function aSourceOnlyFile(): void
     {
         $file = new TranslationFile('en', ['en' => new FilePathContainer([
-            'Yes' => (new Parser())->parse('Yes'),
-            'n' => (new Parser())->parse('{n, plural, one {file} other {files}}'),
+            'Yes' => new Message((new Parser())->parse('Yes')),
+            'n' => new Message((new Parser())->parse('{n, plural, one {file} other {files}}')),
         ])]);
 
         $this->assertSame(
@@ -206,8 +242,8 @@ final class PoFormatterTest extends TestCase
         $file = (new PoFormatter())->parse($header . '"' . $text . "\"\n", 'fr');
         $translation = $file->trees['fr']->children['x'] ?? null;
 
-        $this->assertInstanceOf(Types::class, $translation);
-        $this->assertSame($icu, (string) $translation);
+        $this->assertInstanceOf(Message::class, $translation);
+        $this->assertSame($icu, (string) $translation->types);
         // written into the file, whose entry says c-format
         $this->assertSame($header . '"' . $text . "\"\n", (new PoFormatter())->formatOver($file, $header . "\"\"\n"));
     }

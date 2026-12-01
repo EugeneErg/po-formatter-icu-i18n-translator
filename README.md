@@ -53,9 +53,13 @@ for its language (CLDR data of [gettext/languages](https://github.com/php-gettex
 
 The key of an entry is the one gettext makes: `msgctxt` and `msgid` joined by EOT (`"menu\x04Open"`).
 
+`msgctxt` is also the context of the message (core 4.0): "Open" of a menu and "Open" of a status are translated
+apart. The extracted comments (`#.`) are its note: the translator keeps it with the key and gives it to providers
+that translate whole messages (language models).
+
 ## Updating a file
 
-`updateFile()` (core 3.1) writes the translations into the file as it is:
+`updateFile()` writes the translations into the file as it is:
 
 - an entry whose translation is already there is not touched;
 - an entry that gets a translation loses `fuzzy` and its previous `#| msgid`;
@@ -66,7 +70,7 @@ The key of an entry is the one gettext makes: `msgctxt` and `msgid` joined by EO
 - a file of another language is refused.
 
 `getFile()` writes a new file: a header with `Language`, `Plural-Forms` and UTF-8, then the entries. The `msgid`
-is the source text, and `c-format` is set on texts with arguments.
+is the source text, the note is written as `#.` comments, and `c-format` is set on texts with arguments.
 
 ## Errors
 

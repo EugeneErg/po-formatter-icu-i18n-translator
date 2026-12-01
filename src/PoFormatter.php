@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace EugeneErg\PoFormatterIcuI18nTranslator;
 
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\FilePathContainer;
+use EugeneErg\IcuI18nTranslator\DataTransferObjects\Message;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationFile;
 use EugeneErg\IcuI18nTranslator\FileLanguages;
 use EugeneErg\IcuI18nTranslator\MergingFormatterInterface;
@@ -145,6 +146,24 @@ final readonly class PoFormatter implements MergingFormatterInterface
     }
 
     /**
+     * The extracted comments ("#.") of an entry, one per line: what the programmer explains to a translator.
+     */
+    private static function note(Entry $entry): string|null
+    {
+        $lines = [];
+
+        foreach ($entry->comments as $comment) {
+            if (str_starts_with($comment, '#.')) {
+                $lines[] = trim(substr($comment, 2));
+            }
+        }
+
+        $note = trim(implode("\n", $lines));
+
+        return $note === '' ? null : $note;
+    }
+
+    /**
      * @return list<string>
      */
     private static function comments(Block $block): array
@@ -209,15 +228,24 @@ final readonly class PoFormatter implements MergingFormatterInterface
 
             try {
                 $plural = $entry->msgidPlural !== null;
-                $trees[$this->sourceLocale][$entry->key()] = $plural
-                    ? new Types([$sourceForms->toIcu([$this->syntax->toIcu($entry->msgid, $entry->flags), $this->syntax->toIcu($entry->msgidPlural, $entry->flags)])])
-                    : $this->syntax->toIcu($entry->msgid, $entry->flags);
+                $note = self::note($entry);
+                $trees[$this->sourceLocale][$entry->key()] = new Message(
+                    $plural
+                        ? new Types([$sourceForms->toIcu([$this->syntax->toIcu($entry->msgid, $entry->flags), $this->syntax->toIcu($entry->msgidPlural, $entry->flags)])])
+                        : $this->syntax->toIcu($entry->msgid, $entry->flags),
+                    $entry->msgctxt,
+                    $note,
+                );
 
                 if ($translated && $entry->isTranslated()) {
                     $targetForms ??= self::targetForms($headers, $target);
-                    $trees[$target][$entry->key()] = $plural
-                        ? new Types([$targetForms->toIcu(array_values(array_map(fn (string $form): Types => $this->syntax->toIcu($form, $entry->flags), $entry->msgstr)))])
-                        : $this->syntax->toIcu($entry->msgstr[0] ?? '', $entry->flags);
+                    $trees[$target][$entry->key()] = new Message(
+                        $plural
+                            ? new Types([$targetForms->toIcu(array_values(array_map(fn (string $form): Types => $this->syntax->toIcu($form, $entry->flags), $entry->msgstr)))])
+                            : $this->syntax->toIcu($entry->msgstr[0] ?? '', $entry->flags),
+                        $entry->msgctxt,
+                        $note,
+                    );
                 }
             } catch (PoException $exception) {
                 throw PoException::inEntry($entry->msgid, $exception);
@@ -272,7 +300,7 @@ final readonly class PoFormatter implements MergingFormatterInterface
 
             $added = $language === '' ? ['Language' => $target] : [];
             // msgfmt needs Plural-Forms for plural entries only
-            $plurals = array_filter($messages, static fn (Types $message): bool => self::plural($message) !== null) !== [];
+            $plurals = array_filter($messages, static fn (Message $message): bool => self::plural($message->types) !== null) !== [];
             $forms = isset($headers['Plural-Forms']) || !$plurals ? null : PluralForms::forLanguage($target);
 
             if ($forms !== null) {
@@ -323,14 +351,14 @@ final readonly class PoFormatter implements MergingFormatterInterface
     }
 
     /**
-     * @return array<string, Types>
+     * @return array<string, Message>
      */
     private function sourceMessages(TranslationFile $file): array
     {
         $messages = [];
 
         foreach (($file->source() ?? new FilePathContainer())->children as $key => $message) {
-            if (!$message instanceof Types) {
+            if (!$message instanceof Message) {
                 throw PoException::noPoForm('the group "' . $key . '": a PO file has flat keys');
             }
 
@@ -345,14 +373,14 @@ final readonly class PoFormatter implements MergingFormatterInterface
      *
      * @param array<string, string> $headers
      */
-    private function updated(Block $block, Entry $entry, FilePathContainer|Types|null $translation, array $headers, string|null $target): string
+    private function updated(Block $block, Entry $entry, FilePathContainer|Message|null $translation, array $headers, string|null $target): string
     {
-        if (!$translation instanceof Types || $target === null) {
+        if (!$translation instanceof Message || $target === null) {
             return $block->text();
         }
 
         try {
-            $msgstr = $this->msgstr($translation, $entry->flags, $entry->msgidPlural !== null, $headers, $target);
+            $msgstr = $this->msgstr($translation->types, $entry->flags, $entry->msgidPlural !== null, $headers, $target);
         } catch (PoException $exception) {
             throw PoException::inEntry($entry->msgid, $exception);
         }
@@ -383,14 +411,23 @@ final readonly class PoFormatter implements MergingFormatterInterface
     /**
      * @param array<string, string> $headers
      */
-    private function newEntry(string $key, Types $message, FilePathContainer|Types|null $translation, array $headers, string|null $target): string
+    private function newEntry(string $key, Message $source, FilePathContainer|Message|null $translated, array $headers, string|null $target): string
     {
         // a PO entry is known by its text: the source text is its msgid, a context stays its context
         [$msgctxt] = Entry::split($key);
+        $message = $source->types;
+        $translation = $translated instanceof Message ? $translated->types : null;
         $msgid = $key;
-        $flags = self::hasArguments($message) || ($translation instanceof Types && self::hasArguments($translation)) ? ['c-format'] : [];
+        $flags = self::hasArguments($message) || ($translation !== null && self::hasArguments($translation)) ? ['c-format'] : [];
         $plural = self::plural($message);
-        $lines = $flags === [] ? [] : ['#, ' . implode(', ', $flags)];
+        $lines = $source->note === null ? [] : array_map(
+            static fn (string $line): string => rtrim('#. ' . $line),
+            explode("\n", $source->note),
+        );
+
+        if ($flags !== []) {
+            $lines[] = '#, ' . implode(', ', $flags);
+        }
 
         try {
             if ($msgctxt !== null) {
@@ -400,13 +437,13 @@ final readonly class PoFormatter implements MergingFormatterInterface
             if ($plural === null) {
                 $msgid = $this->syntax->fromIcu($message, $flags);
                 $lines[] = PoString::lines('msgid', $msgid);
-                $msgstr = $translation instanceof Types && $target !== null ? $this->msgstr($translation, $flags, false, $headers, $target) : [''];
+                $msgstr = $translation !== null && $target !== null ? $this->msgstr($translation, $flags, false, $headers, $target) : [''];
             } else {
                 $source = $this->sourceForms()->fromIcu($plural);
                 $msgid = $this->syntax->fromIcu($source[0] ?? $plural->other, $flags);
                 $lines[] = PoString::lines('msgid', $msgid);
                 $lines[] = PoString::lines('msgid_plural', $this->syntax->fromIcu($source[1] ?? $plural->other, $flags));
-                $msgstr = $translation instanceof Types && $target !== null
+                $msgstr = $translation !== null && $target !== null
                     ? $this->msgstr($translation, $flags, true, $headers, $target)
                     : array_fill(0, $target === null ? 2 : self::targetForms($headers, $target)->count, '');
             }
