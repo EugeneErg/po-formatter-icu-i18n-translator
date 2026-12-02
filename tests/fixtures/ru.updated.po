@@ -17,6 +17,7 @@ msgid "Open %s"
 msgstr "Открыть %s"
 
 #: src/main.c:40
+#, fuzzy
 msgid "Hello, world"
 msgstr "Привет, мир"
 
@@ -29,6 +30,7 @@ msgstr[1] "%d файла"
 msgstr[2] "%d файлов"
 
 #: src/main.c:41
+#, fuzzy
 msgid "Discount: 100% {sure}"
 msgstr "Скидка: 100% {точно}"
 
