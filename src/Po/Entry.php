@@ -67,6 +67,30 @@ final readonly class Entry
      */
     public function isTranslated(): bool
     {
-        return !$this->isFuzzy() && $this->msgstr !== [] && !in_array('', $this->msgstr, true);
+        return !$this->isFuzzy() && $this->hasText();
+    }
+
+    /**
+     * A translation that waits for a person: fuzzy, with every form, and made for this msgid. A
+     * fuzzy entry with a previous msgid ("#|") is msgmerge's guess from another text: no translation.
+     */
+    public function isMachine(): bool
+    {
+        if (!$this->isFuzzy() || !$this->hasText()) {
+            return false;
+        }
+
+        foreach ($this->comments as $comment) {
+            if (str_starts_with($comment, '#|')) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function hasText(): bool
+    {
+        return $this->msgstr !== [] && !in_array('', $this->msgstr, true);
     }
 }

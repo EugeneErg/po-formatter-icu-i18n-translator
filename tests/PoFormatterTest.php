@@ -176,9 +176,56 @@ final class PoFormatterTest extends TestCase
         $memory = new InMemoryTranslator(['po' => new PoFormatter()], ['Hello, world' => 'Привет, мир', 'Discount: 100% {sure}' => 'Скидка: 100% {точно}']);
         $memory->translator->addFile('po', 'messages', $base, 'en');
 
-        // the fuzzy entry gets its translation and loses "fuzzy" and "#|", nothing else changes
+        // machine translations are written fuzzy; the fuzzy guess loses its "#|"; nothing else changes
         $this->assertSame($this->fixture('ru.updated.po'), $memory->translator->updateFile('po', 'messages', $base));
         $this->assertSame(['Hello, world', 'Discount: 100% {sure}'], $memory->machine->requests);
+    }
+
+    #[Test]
+    public function aFuzzyTranslationWaitsForAPerson(): void
+    {
+        $po = "msgid \"\"\nmsgstr \"Language: ru\\n\"\n\n#, fuzzy\nmsgid \"Yes\"\nmsgstr \"Да\"\n\n#, fuzzy\n#| msgid \"Old\"\nmsgid \"No\"\nmsgstr \"Старое\"\n\nmsgid \"Ok\"\nmsgstr \"Хорошо\"\n";
+        $ru = (new PoFormatter())->parse($po, 'ru')->trees['ru']->children;
+
+        $this->assertInstanceOf(Message::class, $ru['Yes'] ?? null);
+        $this->assertTrue($ru['Yes']->machine);
+        $this->assertArrayNotHasKey('No', $ru, 'msgmerge\'s guess from another text');
+        $this->assertInstanceOf(Message::class, $ru['Ok'] ?? null);
+        $this->assertFalse($ru['Ok']->machine);
+    }
+
+    #[Test]
+    public function theMarkFollowsWhoMadeTheTranslation(): void
+    {
+        $base = "msgid \"\"\nmsgstr \"Language: ru\\n\"\n\n#, fuzzy, c-format\nmsgid \"A %d\"\nmsgstr \"А %d\"\n\n#: x.c:1\nmsgid \"B\"\nmsgstr \"Б\"\n\nmsgid \"C\"\nmsgstr \"В\"\n";
+        $file = new TranslationFile('en', [
+            'en' => new FilePathContainer([
+                'A %d' => new Message((new Parser())->parse('A {arg1_d}')),
+                'B' => new Message((new Parser())->parse('B')),
+                'C' => new Message((new Parser())->parse('C')),
+            ]),
+            'ru' => new FilePathContainer([
+                'A %d' => new Message((new Parser())->parse('А {arg1_d}'), machine: false),
+                'B' => new Message((new Parser())->parse('Б'), machine: true),
+                'C' => new Message((new Parser())->parse('В'), machine: false),
+            ]),
+        ]);
+
+        $this->assertSame(
+            "msgid \"\"\nmsgstr \"Language: ru\\n\"\n\n#, c-format\nmsgid \"A %d\"\nmsgstr \"А %d\"\n\n#: x.c:1\n#, fuzzy\nmsgid \"B\"\nmsgstr \"Б\"\n\nmsgid \"C\"\nmsgstr \"В\"\n",
+            (new PoFormatter())->formatOver($file, $base),
+        );
+    }
+
+    #[Test]
+    public function aNewEntryOfAMachineTranslationIsFuzzy(): void
+    {
+        $file = new TranslationFile('en', [
+            'en' => new FilePathContainer(['A %d' => new Message((new Parser())->parse('A {arg1_d}'))]),
+            'ru' => new FilePathContainer(['A %d' => new Message((new Parser())->parse('А {arg1_d}'), machine: true)]),
+        ]);
+
+        $this->assertStringEndsWith("\n\n#, fuzzy, c-format\nmsgid \"A %d\"\nmsgstr \"А %d\"\n", (new PoFormatter())->format($file));
     }
 
     #[Test]
@@ -203,7 +250,7 @@ final class PoFormatterTest extends TestCase
         $memory->translator->addFile('po', 'messages', $template, 'en');
 
         $this->assertSame(
-            "msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Language: fr\\n\"\n\"Plural-Forms: nplurals=3; plural=(n == 0 || n == 1) ? 0 : ((n != 0 && n % 1000000 == 0) ? 1 : 2);\\n\"\n\nmsgid \"Yes\"\nmsgstr \"Oui\"\n\nmsgid \"file\"\nmsgid_plural \"files\"\nmsgstr[0] \"fichier\"\nmsgstr[1] \"fichiers\"\nmsgstr[2] \"fichiers\"\n",
+            "msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Language: fr\\n\"\n\"Plural-Forms: nplurals=3; plural=(n == 0 || n == 1) ? 0 : ((n != 0 && n % 1000000 == 0) ? 1 : 2);\\n\"\n\n#, fuzzy\nmsgid \"Yes\"\nmsgstr \"Oui\"\n\n#, fuzzy\nmsgid \"file\"\nmsgid_plural \"files\"\nmsgstr[0] \"fichier\"\nmsgstr[1] \"fichiers\"\nmsgstr[2] \"fichiers\"\n",
             $memory->translator->updateFile('po', 'messages', $template, 'fr'),
         );
     }

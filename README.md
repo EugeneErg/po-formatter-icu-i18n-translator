@@ -12,7 +12,8 @@ use EugeneErg\PoFormatterIcuI18nTranslator\PoFormatter;
 
 $formatters = ['po' => new PoFormatter(sourceLocale: 'en')];
 
-// the source texts and the translations the file has (fuzzy and empty ones are not translations)
+// the source texts and the translations the file has (fuzzy ones as machine translations; empty ones and
+// msgmerge's fuzzy guesses with a previous "#| msgid" are not translations)
 $translator->addFile('po', 'messages', file_get_contents('locale/ru/LC_MESSAGES/messages.po'), 'en');
 
 // the file as it is, translated where it is not: comments, references, flags and the header stay
@@ -57,12 +58,20 @@ The key of an entry is the one gettext makes: `msgctxt` and `msgid` joined by EO
 apart. The extracted comments (`#.`) are its note: the translator keeps it with the key and gives it to providers
 that translate whole messages (language models).
 
+## Fuzzy: machine translations
+
+`fuzzy` marks a translation that waits for a person (core 4.3, `Message::$machine`). On export a provider's
+translation is written fuzzy, a person's without the flag. On import the flag decides: a fuzzy entry stays a
+machine translation, one whose flag a translator removed in Poedit or another editor becomes a person's, even with
+the same text. msgmerge's guesses (fuzzy with a previous `#| msgid`) are made for another text and are not read.
+
 ## Updating a file
 
 `updateFile()` writes the translations into the file as it is:
 
 - an entry whose translation is already there is not touched;
-- an entry that gets a translation loses `fuzzy` and its previous `#| msgid`;
+- an entry that gets a translation loses its previous `#| msgid`; it is `fuzzy` while a provider's translation
+  waits for a person, and without the flag once a person wrote or approved it;
 - comments (`#`, `#.`, `#:`), flags, line wrapping and the header stay; a missing `Language` is added, and
   `Plural-Forms` when the file has plurals;
 - entries no longer in the source become obsolete (`#~`), as `msgmerge` does; new ones are added after the last

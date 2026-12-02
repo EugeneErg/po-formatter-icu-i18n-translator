@@ -31,7 +31,9 @@ use function count;
  * - Plural forms follow the file's Plural-Forms formula (see PluralForms), the source ones
  *   the formula of the source language.
  * - "c-format" and "php-format" texts are printf, the others plain text (see MessageSyntax).
- * - A fuzzy or empty msgstr is not a translation.
+ * - A fuzzy msgstr is a translation that waits for a person (Message::$machine); a fuzzy one
+ *   with a previous msgid ("#|", msgmerge's guess from another text) or an empty one is none.
+ *   On export a machine translation is written fuzzy, a person's without the flag.
  *
  * A PO file does not name its source language: it is given to the constructor, English by default.
  */
@@ -237,7 +239,7 @@ final readonly class PoFormatter implements MergingFormatterInterface
                     $note,
                 );
 
-                if ($translated && $entry->isTranslated()) {
+                if ($translated && ($entry->isTranslated() || $entry->isMachine())) {
                     $targetForms ??= self::targetForms($headers, $target);
                     $trees[$target][$entry->key()] = new Message(
                         $plural
@@ -245,6 +247,7 @@ final readonly class PoFormatter implements MergingFormatterInterface
                             : $this->syntax->toIcu($entry->msgstr[0] ?? '', $entry->flags),
                         $entry->msgctxt,
                         $note,
+                        $entry->isFuzzy(),
                     );
                 }
             } catch (PoException $exception) {
@@ -385,16 +388,21 @@ final readonly class PoFormatter implements MergingFormatterInterface
             throw PoException::inEntry($entry->msgid, $exception);
         }
 
-        if ($entry->isTranslated() && $msgstr === $entry->msgstr) {
+        $machine = $translation->machine === true;
+
+        if ($msgstr === $entry->msgstr && ($machine ? $entry->isMachine() : $entry->isTranslated())) {
             return $block->text();
         }
 
-        // a translation is written: the entry is no longer fuzzy, its previous msgid ("#|") goes
+        // a translation is written: fuzzy only while it waits for a person; a previous msgid ("#|") goes
         $comments = [];
+        $flagged = false;
 
         foreach (self::comments($block) as $comment) {
             if (str_starts_with($comment, '#,')) {
                 $flags = array_values(array_filter(array_map('trim', explode(',', substr($comment, 2))), static fn (string $flag): bool => $flag !== '' && $flag !== 'fuzzy'));
+                $flags = $machine && !$flagged ? ['fuzzy', ...$flags] : $flags;
+                $flagged = $flagged || $machine;
                 $comment = $flags === [] ? null : '#, ' . implode(', ', $flags);
             } elseif (str_starts_with($comment, '#|') && $entry->isFuzzy()) {
                 $comment = null;
@@ -403,6 +411,10 @@ final readonly class PoFormatter implements MergingFormatterInterface
             if ($comment !== null) {
                 $comments[] = $comment;
             }
+        }
+
+        if ($machine && !$flagged) {
+            $comments[] = '#, fuzzy'; // the flags come after the other comments
         }
 
         return implode("\n", [...$comments, ...$entry->head, ...self::msgstrLines($msgstr, $entry->msgidPlural !== null)]);
@@ -425,8 +437,10 @@ final readonly class PoFormatter implements MergingFormatterInterface
             explode("\n", $source->note),
         );
 
-        if ($flags !== []) {
-            $lines[] = '#, ' . implode(', ', $flags);
+        $written = $translated instanceof Message && $translated->machine === true ? ['fuzzy', ...$flags] : $flags;
+
+        if ($written !== []) {
+            $lines[] = '#, ' . implode(', ', $written);
         }
 
         try {
