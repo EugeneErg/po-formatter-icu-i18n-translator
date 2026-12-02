@@ -29,7 +29,7 @@ Requires `ext-intl`. A PO file does not name its source language: it is `sourceL
 ## Plural forms
 
 The order of `msgstr[0]`, `msgstr[1]`… is the file's own `Plural-Forms` formula, not CLDR. The formula is read
-by a small parser (on [eugene-erg/string-parser](https://github.com/EugeneErg/StringParser)) and evaluated, never
+by a small parser (on [eugene-erg/string-parser](https://github.com/EugeneErg/string-parser)) and evaluated, never
 executed: `n`, integers and the C operators, nothing else. Every formula gettext knows reads (tested on all of
 them).
 
