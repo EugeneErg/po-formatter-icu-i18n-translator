@@ -29,9 +29,10 @@ Requires `ext-intl`. A PO file does not name its source language: it is `sourceL
 ## Plural forms
 
 The order of `msgstr[0]`, `msgstr[1]`… is the file's own `Plural-Forms` formula, not CLDR. The formula is read
-by a small parser (on [eugene-erg/string-parser](https://github.com/EugeneErg/string-parser)) and evaluated, never
+by a PEG grammar (on [eugene-erg/peg-parser](https://github.com/EugeneErg/peg-parser)) and evaluated, never
 executed: `n`, integers and the C operators, nothing else. Every formula gettext knows reads (tested on all of
-them).
+them); a wrong one is refused with where and why — `Unexpected "1" at line 1, column 4, expected an operator,
+"?" or ")"`.
 
 For every whole number the formula says which form shows and php-intl says the CLDR category, so:
 
