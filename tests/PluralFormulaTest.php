@@ -80,26 +80,30 @@ final class PluralFormulaTest extends TestCase
      */
     public static function provideRefusedCases(): iterable
     {
-        yield 'a function' => ['exec("x")', 'unknown "exec'];
+        $operand = 'expected "!", "-", n or a number or "("';
 
-        yield 'a variable other than n' => ['m != 1', 'unknown "m'];
+        yield 'a function' => ['exec("x")', 'Unexpected "e" at line 1, column 1, ' . $operand];
 
-        yield 'unbalanced' => ['(n != 1', 'unbalanced parentheses'];
+        yield 'a variable other than n' => ['m != 1', 'Unexpected "m" at line 1, column 1, ' . $operand];
 
-        yield 'a closing parenthesis' => ['n != 1)', 'unknown ")"'];
+        yield 'unbalanced' => ['(n != 1', 'Unexpected end of input at line 1, column 8, expected an operator, "?" or ")"'];
 
-        yield 'a ternary without else' => ['n ? 1', '"?" without ":"'];
+        yield 'a closing parenthesis' => ['n != 1)', 'Unexpected ")" at line 1, column 7, expected an operator, "?" or end of input'];
 
-        yield 'two numbers' => ['n == 1 ? 0 : 1 2', 'unexpected "2"'];
+        yield 'a ternary without else' => ['n ? 1', 'Unexpected end of input at line 1, column 6, expected an operator, "?" or ":"'];
 
-        yield 'nothing' => ['', 'unexpected end'];
+        yield 'two numbers' => ['n == 1 ? 0 : 1 2', 'Unexpected "2" at line 1, column 16'];
 
-        yield 'an operator without an operand' => ['n ==', 'unexpected end'];
+        yield 'nothing' => ['', 'Unexpected end of input at line 1, column 1, ' . $operand];
 
-        yield 'a group with two expressions' => ['(n 1)', 'unexpected "1"'];
+        yield 'an operator without an operand' => ['n ==', 'Unexpected end of input at line 1, column 5'];
 
-        yield 'an empty group' => ['()', 'unexpected end'];
+        yield 'a group with two expressions' => ['(n 1)', 'Unexpected "1" at line 1, column 4, expected an operator, "?" or ")"'];
 
-        yield 'a group after a value' => ['n (1)', 'unexpected "("'];
+        yield 'an empty group' => ['()', 'Unexpected ")" at line 1, column 2'];
+
+        yield 'a group after a value' => ['n (1)', 'Unexpected "(" at line 1, column 3'];
+
+        yield 'parentheses too deep' => [str_repeat('(', 33) . 'n' . str_repeat(')', 33), 'parentheses nested deeper than 32'];
     }
 }

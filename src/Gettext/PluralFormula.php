@@ -5,19 +5,18 @@ declare(strict_types=1);
 namespace EugeneErg\PoFormatterIcuI18nTranslator\Gettext;
 
 use Closure;
+use EugeneErg\PegParser\Exceptions\ParseException;
+use EugeneErg\PegParser\Grammar;
+use EugeneErg\PegParser\Nodes\Node;
+use EugeneErg\PegParser\Nodes\Token;
+use EugeneErg\PegParser\Parser;
+use EugeneErg\PegParser\Peg;
 use EugeneErg\PoFormatterIcuI18nTranslator\Exceptions\PoException;
-use EugeneErg\StringParser\DataTransferObjects\Item;
-use EugeneErg\StringParser\DataTransferObjects\Result;
-use EugeneErg\StringParser\DataTransferObjects\Root;
-use EugeneErg\StringParser\DataTransferObjects\Value;
-use EugeneErg\StringParser\Exceptions\ParseException;
-use EugeneErg\StringParser\Parser;
 
 use function count;
-use function in_array;
-use function is_array;
-use function is_string;
-use function strlen;
+use function intdiv;
+use function max;
+use function str_split;
 
 /**
  * The "plural=" expression of a Plural-Forms header, read and evaluated without executing anything.
@@ -28,30 +27,37 @@ use function strlen;
  */
 final readonly class PluralFormula
 {
-    private const TOKEN = '/\\G\\s*(\\d+|n|==|!=|<=|>=|&&|\\|\\||[<>+\\-*\\/%!?:])\\s*/';
-
+    /**
+     * Parentheses nested deeper are refused: no formula of gettext needs more, and each level is a call.
+     */
     private const DEPTH = 32;
+
+    /**
+     * Binary operators by precedence, lowest first: the rule of each level and the pattern of its operators.
+     */
+    private const LEVELS = ['or' => '\\|\\|', 'and' => '&&', 'equality' => '[=!]=', 'relation' => '[<>]=?', 'sum' => '[+\\-]', 'product' => '[*\\/%]'];
 
     /**
      * @var Closure(int): int
      */
     private Closure $evaluate;
 
+    /**
+     * @throws PoException
+     */
     public function __construct(public string $expression)
     {
+        if (self::depth($expression) > self::DEPTH) {
+            throw PoException::formula($expression, 'parentheses nested deeper than ' . self::DEPTH);
+        }
+
         try {
-            $tree = (new Parser())->parse(self::grammar(self::DEPTH), $expression);
+            $tree = (new Parser(self::grammar()))->parse($expression);
         } catch (ParseException $exception) {
-            throw PoException::formula($expression, 'unbalanced parentheses', $exception);
+            throw PoException::formula($expression, rtrim($exception->getMessage(), '.'), $exception);
         }
 
-        $tokens = $this->tokens($tree);
-        $position = 0;
-        $this->evaluate = $this->ternary($tokens, $position);
-
-        if ($position !== count($tokens)) {
-            throw PoException::formula($expression, 'unexpected ' . self::describe($tokens[$position] ?? null));
-        }
+        $this->evaluate = self::compile($tree);
     }
 
     public function __invoke(int $n): int
@@ -59,16 +65,105 @@ final readonly class PluralFormula
         return ($this->evaluate)($n);
     }
 
-    private static function grammar(int $depth): Root
+    private static function grammar(): Grammar
     {
-        $group = null;
+        $space = Peg::pattern('\\s*+');
+        $rules = [
+            'formula' => Peg::seq($space, Peg::ref('ternary'), $space),
+            // right-associative: "a ? b : c ? d : e" is "a ? b : (c ? d : e)"
+            'ternary' => Peg::node('ternary', Peg::ref('or'), Peg::optional($space, '?', $space, Peg::ref('ternary'), $space, ':', $space, Peg::ref('ternary'))),
+        ];
+        $names = [...array_keys(self::LEVELS), 'unary'];
 
-        for ($level = 0; $level < $depth; ++$level) {
-            $group = new Item('\\(', '\\)', exclude: null, children: $group === null ? [] : ['group' => $group]);
+        foreach (array_keys(self::LEVELS) as $index => $level) {
+            $operand = Peg::ref($names[$index + 1]);
+            $rules[$level] = Peg::node('binary', $operand, Peg::many($space, Peg::token('operator', Peg::expected('an operator', Peg::pattern(self::LEVELS[$level]))), $space, $operand));
         }
 
-        // whitespace is kept: "1 2" is two numbers, not 12
-        return new Root('formula', exclude: null, children: $group === null ? [] : ['group' => $group]);
+        $rules['unary'] = Peg::choice(
+            Peg::node('not', '!', $space, Peg::ref('unary')),
+            Peg::node('negative', '-', $space, Peg::ref('unary')),
+            Peg::ref('primary'),
+        );
+        $rules['primary'] = Peg::choice(
+            Peg::expected('n or a number', Peg::choice(Peg::token('n', 'n'), Peg::token('number', Peg::pattern('\\d++')))),
+            Peg::seq('(', $space, Peg::ref('ternary'), $space, ')'),
+        );
+
+        return new Grammar($rules, 'formula');
+    }
+
+    /**
+     * @return Closure(int): int
+     */
+    private static function compile(Node|Token $node): Closure
+    {
+        if ($node instanceof Token) {
+            $value = (int) $node->value;
+
+            return $node->name === 'n' ? static fn (int $n): int => $n : static fn (int $n): int => $value;
+        }
+
+        $children = $node->children;
+
+        return match ($node->name) {
+            'formula' => self::compile($children[0]),
+            'ternary' => count($children) === 1 ? self::compile($children[0]) : self::ternary(...array_map(self::compile(...), $children)),
+            'not' => self::not(self::compile($children[0])),
+            'negative' => self::negative(self::compile($children[0])),
+            default => self::binary($children),
+        };
+    }
+
+    /**
+     * @param Closure(int): int $condition
+     * @param Closure(int): int $then
+     * @param Closure(int): int $else
+     *
+     * @return Closure(int): int
+     */
+    private static function ternary(Closure $condition, Closure $then, Closure $else): Closure
+    {
+        return static fn (int $n): int => $condition($n) !== 0 ? $then($n) : $else($n);
+    }
+
+    /**
+     * @param Closure(int): int $operand
+     *
+     * @return Closure(int): int
+     */
+    private static function not(Closure $operand): Closure
+    {
+        return static fn (int $n): int => $operand($n) === 0 ? 1 : 0;
+    }
+
+    /**
+     * @param Closure(int): int $operand
+     *
+     * @return Closure(int): int
+     */
+    private static function negative(Closure $operand): Closure
+    {
+        return static fn (int $n): int => -$operand($n);
+    }
+
+    /**
+     * Operands and operators of one level, left to right: "a - b - c" is "(a - b) - c".
+     *
+     * @param list<Node|Token> $children
+     *
+     * @return Closure(int): int
+     */
+    private static function binary(array $children): Closure
+    {
+        $left = self::compile($children[0]);
+
+        for ($index = 1; $index + 1 < count($children); $index += 2) {
+            $operator = $children[$index];
+            $left = self::operation($operator instanceof Token ? $operator->value : $operator->text, $left, self::compile($children[$index + 1]));
+        }
+
+        return $left;
     }
 
     /**
@@ -96,158 +191,23 @@ final readonly class PluralFormula
         };
     }
 
-    private static function describe(mixed $token): string
-    {
-        return match (true) {
-            $token === null => 'end',
-            is_array($token) => '"("',
-            default => '"' . (is_string($token) ? $token : '') . '"',
-        };
-    }
-
     /**
-     * The tokens of the expression; a parenthesized group is one token, a list of tokens.
-     *
-     * @return list<array<mixed>|string>
+     * How deep the parentheses nest.
      */
-    private function tokens(Result $node, bool $group = false): array
+    private static function depth(string $expression): int
     {
-        $children = $node->children;
+        $depth = 0;
+        $deepest = 0;
 
-        if ($group) {
-            array_pop($children); // the closing ")"
+        foreach (str_split($expression) as $character) {
+            $depth += match ($character) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
+            $deepest = max($deepest, $depth);
         }
 
-        $tokens = [];
-
-        foreach ($children as $child) {
-            if ($child instanceof Result) {
-                $tokens[] = $this->tokens($child, true);
-
-                continue;
-            }
-
-            $tokens = [...$tokens, ...$this->split($child)];
-        }
-
-        return $tokens;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function split(Value $value): array
-    {
-        $text = $value->value;
-        $tokens = [];
-        $offset = 0;
-
-        while (trim(substr($text, $offset)) !== '') {
-            if (preg_match(self::TOKEN, $text, $match, 0, $offset) !== 1) {
-                throw PoException::formula($this->expression, 'unknown "' . substr($text, $offset) . '"');
-            }
-
-            $tokens[] = $match[1];
-            $offset += strlen($match[0]);
-        }
-
-        return $tokens;
-    }
-
-    /**
-     * @param list<array<mixed>|string> $tokens
-     *
-     * @return Closure(int): int
-     */
-    private function ternary(array $tokens, int &$position): Closure
-    {
-        $condition = $this->binary($tokens, $position, 0);
-
-        if (($tokens[$position] ?? null) !== '?') {
-            return $condition;
-        }
-
-        ++$position;
-        $then = $this->ternary($tokens, $position);
-
-        if (($tokens[$position] ?? null) !== ':') {
-            throw PoException::formula($this->expression, '"?" without ":"');
-        }
-
-        ++$position;
-        $else = $this->ternary($tokens, $position);
-
-        return static fn (int $n): int => $condition($n) !== 0 ? $then($n) : $else($n);
-    }
-
-    /**
-     * Binary operators by precedence, lowest first.
-     *
-     * @param list<array<mixed>|string> $tokens
-     *
-     * @return Closure(int): int
-     */
-    private function binary(array $tokens, int &$position, int $level): Closure
-    {
-        $levels = [['||'], ['&&'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-'], ['*', '/', '%']];
-
-        if (!isset($levels[$level])) {
-            return $this->unary($tokens, $position);
-        }
-
-        $left = $this->binary($tokens, $position, $level + 1);
-
-        while (is_string($operator = $tokens[$position] ?? null) && in_array($operator, $levels[$level], true)) {
-            ++$position;
-            $right = $this->binary($tokens, $position, $level + 1);
-            $left = self::operation($operator, $left, $right);
-        }
-
-        return $left;
-    }
-
-    /**
-     * @param list<array<mixed>|string> $tokens
-     *
-     * @return Closure(int): int
-     */
-    private function unary(array $tokens, int &$position): Closure
-    {
-        $token = $tokens[$position++] ?? null;
-
-        return match (true) {
-            $token === '!' => (function () use ($tokens, &$position): Closure {
-                $operand = $this->unary($tokens, $position);
-
-                return static fn (int $n): int => $operand($n) === 0 ? 1 : 0;
-            })(),
-            $token === '-' => (function () use ($tokens, &$position): Closure {
-                $operand = $this->unary($tokens, $position);
-
-                return static fn (int $n): int => -$operand($n);
-            })(),
-            $token === 'n' => static fn (int $n): int => $n,
-            is_string($token) && ctype_digit($token) => static fn (int $n): int => (int) $token,
-            is_array($token) => $this->group($token),
-            default => throw PoException::formula($this->expression, 'unexpected ' . self::describe($token)),
-        };
-    }
-
-    /**
-     * @param array<mixed> $tokens
-     *
-     * @return Closure(int): int
-     */
-    private function group(array $tokens): Closure
-    {
-        /** @var list<array<mixed>|string> $tokens */
-        $position = 0;
-        $inner = $this->ternary($tokens, $position);
-
-        if ($position !== count($tokens)) {
-            throw PoException::formula($this->expression, 'unexpected ' . self::describe($tokens[$position] ?? null));
-        }
-
-        return $inner;
+        return $deepest;
     }
 }

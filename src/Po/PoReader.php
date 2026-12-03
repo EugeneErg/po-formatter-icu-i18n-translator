@@ -4,40 +4,33 @@ declare(strict_types=1);
 
 namespace EugeneErg\PoFormatterIcuI18nTranslator\Po;
 
+use EugeneErg\PegParser\Exceptions\ParseException;
+use EugeneErg\PegParser\Grammar;
+use EugeneErg\PegParser\Nodes\Token;
+use EugeneErg\PegParser\Parser;
+use EugeneErg\PegParser\Peg;
 use EugeneErg\PoFormatterIcuI18nTranslator\Exceptions\PoException;
-use EugeneErg\StringParser\DataTransferObjects\Item;
-use EugeneErg\StringParser\DataTransferObjects\Result;
-use EugeneErg\StringParser\DataTransferObjects\Root;
-use EugeneErg\StringParser\DataTransferObjects\Value;
-use EugeneErg\StringParser\Exceptions\ParseException;
-use EugeneErg\StringParser\Parser;
 
 use function in_array;
 
 /**
  * Reads a PO file into blocks: entries are separated by blank lines, as gettext writes them.
- * The keywords and quoted strings of an entry are read by eugene-erg/string-parser.
+ * The keywords and quoted strings of an entry are read by a grammar of eugene-erg/peg-parser.
  */
 final readonly class PoReader
 {
-    private const STRING_END = '(?<!\\\\)(?:\\\\\\\\)*"';
+    private Parser $parser;
 
-    private Root $grammar;
-
-    public function __construct(private Parser $parser = new Parser())
+    public function __construct()
     {
-        $this->grammar = new Root('entry', children: [
-            'comment' => new Item('#', '\\n', save: false, exclude: null),
-            'string' => new Item('"', self::STRING_END, exclude: null),
-        ]);
-    }
-
-    /**
-     * The content of a quoted string: its values without the closing quote.
-     */
-    private static function text(Result $string): string
-    {
-        return substr(implode('', array_map(static fn (Result|Value $part): string => $part instanceof Value ? $part->value : '', $string->children)), 0, -1);
+        $space = Peg::pattern('\\s*+');
+        $this->parser = new Parser(new Grammar([
+            'entry' => Peg::seq($space, Peg::many(Peg::choice(
+                Peg::pattern('#[^\\n]*+'), // a comment: kept from the lines, not from here
+                Peg::expected('a closed string', Peg::token('string', Peg::pattern('"(?<text>(?:[^"\\\\]++|\\\\.)*+)"', 's'))),
+                Peg::token('keyword', Peg::pattern('[^\\s"#]++')),
+            ), $space)),
+        ], 'entry'));
     }
 
     /**
@@ -83,24 +76,24 @@ final readonly class PoReader
     private function block(array $lines, int $start): Block
     {
         try {
-            $tree = $this->parser->parse($this->grammar, implode("\n", $lines) . "\n");
+            $tree = $this->parser->parse(implode("\n", $lines) . "\n");
         } catch (ParseException $exception) {
+            // only a quote can stop the grammar: the string it opens is not closed
             throw PoException::invalid('line ' . ($start + $exception->lineNumber - 1) . ': an unclosed string', $exception);
         }
 
         $values = [];
         $keyword = null;
 
+        // the grammar gives tokens only: keywords and strings
         foreach ($tree->children as $child) {
-            if ($child instanceof Value) {
-                $keyword = $child->value;
+            if ($child->name === 'keyword') {
+                $keyword = $child->text;
                 $values[$keyword] ??= '';
-            } elseif ($child->name === 'string') {
-                if ($keyword === null) {
-                    throw PoException::invalid('line ' . $start . ': a string without a keyword');
-                }
-
-                $values[$keyword] .= PoString::unescape(self::text($child));
+            } elseif ($keyword === null) {
+                throw PoException::invalid('line ' . $start . ': a string without a keyword');
+            } else {
+                $values[$keyword] .= PoString::unescape($child instanceof Token ? $child->groups['text'] ?? '' : '');
             }
         }
 

@@ -10,12 +10,12 @@
   },
   "minimum-stability": "stable",
   "require": {
-    "php": "^8.2",
     "ext-intl": "*",
+    "php": "^8.2",
     "eugene-erg/icu-i18n-translator": "^4.3",
-    "eugene-erg/icu-message-format-parser": "^2.0.3",
+    "eugene-erg/icu-message-format-parser": "^3.0",
+    "eugene-erg/peg-parser": "^1.0",
     "eugene-erg/printf-format-parser": "^1.0",
-    "eugene-erg/string-parser": "^1.1",
     "gettext/languages": "^2.10"
   },
   "config": {
