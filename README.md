@@ -80,6 +80,15 @@ the same text. msgmerge's guesses (fuzzy with a previous `#| msgid`) are made fo
 
 `getFile()` writes a new file: a header with `Language`, `Plural-Forms` and UTF-8, then the entries. The `msgid`
 is the source text, the note is written as `#.` comments, and `c-format` is set on texts with arguments.
+`Language` is written as gettext writes it: `de_DE`, `pt_BR`.
+
+A PHP project — WordPress, whose tools and Poedit check `php-format` — flags its new entries so:
+
+```php
+new PoFormatter(printf: 'php-format');
+```
+
+An entry already in a file keeps the flag it has.
 
 ## Errors
 
