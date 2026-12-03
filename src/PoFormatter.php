@@ -36,14 +36,34 @@ use function count;
  *   On export a machine translation is written fuzzy, a person's without the flag.
  *
  * A PO file does not name its source language: it is given to the constructor, English by default.
+ * The Language header is written as gettext writes it, "de_DE".
  */
 final readonly class PoFormatter implements MergingFormatterInterface
 {
+    /**
+     * @param string $printf the flag of a new entry with arguments: "c-format", or "php-format" for PHP
+     *                       projects such as WordPress, whose tools check that flag; an entry already in a
+     *                       file keeps its own
+     *
+     * @throws PoException for another flag
+     */
     public function __construct(
         private string $sourceLocale = 'en',
         private PoReader $reader = new PoReader(),
         private MessageSyntax $syntax = new MessageSyntax(),
+        private string $printf = 'c-format',
     ) {
+        if ($printf !== 'c-format' && $printf !== 'php-format') {
+            throw PoException::noPoForm('printf texts flagged "' . $printf . '": only c-format and php-format are printf flags');
+        }
+    }
+
+    /**
+     * The language as gettext names it: "de_DE", not "de-DE".
+     */
+    private static function language(string $locale): string
+    {
+        return str_replace('-', '_', $locale);
     }
 
     /**
@@ -264,7 +284,7 @@ final readonly class PoFormatter implements MergingFormatterInterface
         $headers = ['MIME-Version' => '1.0', 'Content-Type' => 'text/plain; charset=UTF-8', 'Content-Transfer-Encoding' => '8bit'];
 
         if ($target !== null) {
-            $headers = ['Language' => $target, ...$headers];
+            $headers = ['Language' => self::language($target), ...$headers];
             $forms = PluralForms::forLanguage($target);
 
             if ($forms !== null) {
@@ -301,7 +321,7 @@ final readonly class PoFormatter implements MergingFormatterInterface
                 throw PoException::invalid('the file is in "' . $language . '", not "' . $target . '"');
             }
 
-            $added = $language === '' ? ['Language' => $target] : [];
+            $added = $language === '' ? ['Language' => self::language($target)] : [];
             // msgfmt needs Plural-Forms for plural entries only
             $plurals = array_filter($messages, static fn (Message $message): bool => self::plural($message->types) !== null) !== [];
             $forms = isset($headers['Plural-Forms']) || !$plurals ? null : PluralForms::forLanguage($target);
@@ -430,7 +450,7 @@ final readonly class PoFormatter implements MergingFormatterInterface
         $message = $source->types;
         $translation = $translated instanceof Message ? $translated->types : null;
         $msgid = $key;
-        $flags = self::hasArguments($message) || ($translation !== null && self::hasArguments($translation)) ? ['c-format'] : [];
+        $flags = self::hasArguments($message) || ($translation !== null && self::hasArguments($translation)) ? [$this->printf] : [];
         $plural = self::plural($message);
         $lines = $source->note === null ? [] : array_map(
             static fn (string $line): string => rtrim('#. ' . $line),

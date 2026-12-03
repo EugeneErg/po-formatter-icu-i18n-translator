@@ -229,6 +229,47 @@ final class PoFormatterTest extends TestCase
     }
 
     #[Test]
+    public function aPhpProjectFlagsItsNewEntriesPhpFormat(): void
+    {
+        $file = new TranslationFile('en', [
+            'en' => new FilePathContainer(['A %d' => new Message((new Parser())->parse('A {arg1_d}')), 'B' => new Message((new Parser())->parse('B'))]),
+            'de-DE' => new FilePathContainer(['A %d' => new Message((new Parser())->parse('Ein {arg1_d}'))]),
+        ]);
+        $php = new PoFormatter(printf: 'php-format');
+
+        $this->assertStringEndsWith("\n\n#, php-format\nmsgid \"A %d\"\nmsgstr \"Ein %d\"\n\nmsgid \"B\"\nmsgstr \"\"\n", $php->format($file));
+        $this->assertStringContainsString(
+            "#, c-format\nmsgid \"A %d\"\nmsgstr \"Ein %d\"\n\n#, php-format\nmsgid \"B %s\"",
+            $php->formatOver(new TranslationFile('en', [
+                'en' => new FilePathContainer(['A %d' => new Message((new Parser())->parse('A {arg1_d}')), 'B %s' => new Message((new Parser())->parse('B {arg1_s}'))]),
+                'de-DE' => new FilePathContainer(['A %d' => new Message((new Parser())->parse('Ein {arg1_d}'))]),
+            ]), "msgid \"\"\nmsgstr \"Language: de_DE\\n\"\n\n#, c-format\nmsgid \"A %d\"\nmsgstr \"\"\n"),
+            'an entry in the file keeps its flag, a new one takes the project\'s',
+        );
+    }
+
+    #[Test]
+    public function theLanguageIsWrittenAsGettextWritesIt(): void
+    {
+        $file = new TranslationFile('en', [
+            'en' => new FilePathContainer(['a' => new Message((new Parser())->parse('a'))]),
+            'pt-BR' => new FilePathContainer(['a' => new Message((new Parser())->parse('á'))]),
+        ]);
+
+        $this->assertStringContainsString('"Language: pt_BR\\n"', (new PoFormatter())->format($file));
+        $this->assertStringContainsString('"Language: pt_BR\\n"', (new PoFormatter())->formatOver($file, "msgid \"\"\nmsgstr \"\"\n\nmsgid \"a\"\nmsgstr \"\"\n"));
+        $this->assertSame(['a' => 'á'], self::plain((new PoFormatter())->parse((new PoFormatter())->format($file), 'en')->trees['pt_BR'] ?? new FilePathContainer([])), 'read back; the translator takes pt_BR as pt-BR');
+    }
+
+    #[Test]
+    public function onlyPrintfFlagsMarkPrintfTexts(): void
+    {
+        $this->expectExceptionObject(PoException::noPoForm('printf texts flagged "python-format": only c-format and php-format are printf flags'));
+
+        new PoFormatter(printf: 'python-format');
+    }
+
+    #[Test]
     public function entriesNoLongerInTheSourceBecomeObsoleteAndNewOnesAreAdded(): void
     {
         $base = "# header comment\nmsgid \"\"\nmsgstr \"Language: ru\\n\"\n\n#. note\n#: a.c:1\n# kept\n#, c-format\nmsgid \"Old %s\"\nmsgstr \"Старое %s\"\n\n#~ msgid \"Older\"\n#~ msgstr \"Древнее\"\n";
