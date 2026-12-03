@@ -8,6 +8,7 @@ use EugeneErg\IcuI18nTranslator\DataTransferObjects\FilePathContainer;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\Message;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationFile;
 use EugeneErg\IcuI18nTranslator\FileLanguages;
+use EugeneErg\IcuI18nTranslator\ImportMode;
 use EugeneErg\IcuI18nTranslator\Testing\InMemoryTranslator;
 use EugeneErg\ICUMessageFormatParser\Parser;
 use EugeneErg\PoFormatterIcuI18nTranslator\Exceptions\PoException;
@@ -280,6 +281,46 @@ final class PoFormatterTest extends TestCase
             . "msgid \"New\"\nmsgstr \"Новое\"\n\n"
             . "# kept\n#, c-format\n#~ msgid \"Old %s\"\n#~ msgstr \"Старое %s\"\n\n#~ msgid \"Older\"\n#~ msgstr \"Древнее\"\n",
             (new PoFormatter())->formatOver($file, $base),
+        );
+    }
+
+    #[Test]
+    public function aFileIsBroughtUpToDateWithItsTemplateAsMsgmergeDoes(): void
+    {
+        $template = $this->fixture('de.pot');
+        $base = $this->fixture('de.po');
+        $memory = new InMemoryTranslator(['po' => new PoFormatter(printf: 'php-format')], ['New' => 'Neu', 'item' => 'Artikel', 'items' => 'Artikel']);
+        $memory->translator->addFile('po', 'shop', $template, 'en');
+        $memory->translator->importTranslations('po', 'shop', $base, 'de_DE', mode: ImportMode::Changes);
+
+        // the entries, notes, references and flags of the .pot; the header, the translator's comments and the
+        // translations of the .po; a guess ("#|") goes with its translation; an entry the .pot lost is obsolete
+        $this->assertSame($this->fixture('de.merged.po'), $memory->translator->updateFileFromTemplate('po', 'shop', $base, $template, 'de_DE'));
+    }
+
+    #[Test]
+    public function anEntryWithoutATranslationGetsTheFormsOfTheLanguage(): void
+    {
+        $template = "#: a.c:1\n#, php-format\nmsgid \"%d file\"\nmsgid_plural \"%d files\"\nmsgstr[0] \"\"\nmsgstr[1] \"\"\n\n#: b.c:1\nmsgid \"Was plural\"\nmsgstr \"\"\n";
+        $base = "#, c-format\nmsgid \"Was plural\"\nmsgid_plural \"Were plural\"\nmsgstr[0] \"Было\"\nmsgstr[1] \"Были\"\nmsgstr[2] \"Были\"\n";
+        $file = self::file(['%d file' => '{n, plural, one {# file} other {# files}}', 'Was plural' => 'Was plural'], []);
+
+        $this->assertSame(
+            "#: a.c:1\n#, php-format\nmsgid \"%d file\"\nmsgid_plural \"%d files\"\nmsgstr[0] \"\"\nmsgstr[1] \"\"\nmsgstr[2] \"\"\n\n#: b.c:1\nmsgid \"Was plural\"\nmsgstr \"\"\n",
+            (new PoFormatter())->formatOverTemplate($file, $base, $template),
+            'no header: the template has none either; the flags are the template\'s; a plural no longer one starts anew',
+        );
+    }
+
+    #[Test]
+    public function withoutAHeaderTheFileTakesTheOneOfTheTemplate(): void
+    {
+        $template = "msgid \"\"\nmsgstr \"Content-Type: text/plain; charset=UTF-8\\n\"\n\nmsgid \"Yes\"\nmsgstr \"\"\n";
+        $file = self::file(['Yes' => 'Yes'], ['Yes' => 'Да']);
+
+        $this->assertSame(
+            "msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Language: ru\\n\"\n\nmsgid \"Yes\"\nmsgstr \"Да\"\n",
+            (new PoFormatter())->formatOverTemplate($file, "msgid \"Yes\"\nmsgstr \"Да\"\n", $template),
         );
     }
 

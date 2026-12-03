@@ -1,0 +1,20 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. greeting on the home page
+#: src/home.php:3 build/home.js:7
+msgid "Hello"
+msgstr ""
+
+#: src/cart.php:12
+#, php-format
+msgid "%d item"
+msgid_plural "%d items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/new.php:1
+msgid "New"
+msgstr ""
+

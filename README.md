@@ -79,6 +79,25 @@ the same text. msgmerge's guesses (fuzzy with a previous `#| msgid`) are made fo
   entry;
 - a file of another language is refused.
 
+### From the `.pot`
+
+`updateFile()` knows only the `.po`: its references and notes stay those of the day it was made, and a new entry
+gets none. `updateFileFromTemplate()` (core 4.6) brings the `.po` up to date with its `.pot` as `msgmerge` does:
+
+```php
+$po = $translator->updateFileFromTemplate('po', 'messages', file_get_contents('de.po'), file_get_contents('messages.pot'), 'de');
+```
+
+- the entries and their order are those of the `.pot`, and so are their notes (`#.`), references (`#:`) and flags;
+- the header, a translator's comments (`# `), the translations and their `fuzzy` (with a previous `#| msgid`) are
+  those of the `.po`;
+- an entry the `.pot` no longer has becomes obsolete (`#~`);
+- then the translations are written in as by `updateFile()`; an entry without one gets the plural forms of the
+  language.
+
+[sync-icu-i18n-translator](https://github.com/EugeneErg/sync-icu-i18n-translator) does this for a pattern with a
+`.pot` of its own.
+
 `getFile()` writes a new file: a header with `Language`, `Plural-Forms` and UTF-8, then the entries. The `msgid`
 is the source text, the note is written as `#.` comments, and `c-format` is set on texts with arguments.
 `Language` is written as gettext writes it: `de_DE`, `pt_BR`.

@@ -1,0 +1,27 @@
+# Translators: team
+msgid ""
+msgstr ""
+"Language: de_DE\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"Last-Translator: Anna\n"
+
+# Anna: informal
+#: src/old-home.php:1
+msgid "Hello"
+msgstr "Hallo"
+
+#: src/cart.php:10
+#, fuzzy, php-format
+#| msgid "%d thing"
+msgid "%d item"
+msgid_plural "%d items"
+msgstr[0] "%d Ding"
+msgstr[1] "%d Dinge"
+
+#: src/gone.php:1
+msgid "Gone"
+msgstr "Weg"
+
+#~ msgid "Older"
+#~ msgstr "Älter"
+
