@@ -1,0 +1,30 @@
+# Translators: team
+msgid ""
+msgstr ""
+"Language: de_DE\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"Last-Translator: Anna\n"
+
+# Anna: informal
+#. greeting on the home page
+#: src/home.php:3 build/home.js:7
+msgid "Hello"
+msgstr "Hallo"
+
+#: src/cart.php:12
+#, fuzzy, php-format
+msgid "%d item"
+msgid_plural "%d items"
+msgstr[0] "%d Artikel"
+msgstr[1] "%d Artikel"
+
+#: src/new.php:1
+#, fuzzy
+msgid "New"
+msgstr "Neu"
+
+#~ msgid "Gone"
+#~ msgstr "Weg"
+
+#~ msgid "Older"
+#~ msgstr "Älter"

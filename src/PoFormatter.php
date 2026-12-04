@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace EugeneErg\PoFormatterIcuI18nTranslator;
 
+use Closure;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\FilePathContainer;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\Message;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationFile;
 use EugeneErg\IcuI18nTranslator\FileLanguages;
-use EugeneErg\IcuI18nTranslator\MergingFormatterInterface;
+use EugeneErg\IcuI18nTranslator\TemplateMergingFormatterInterface;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\AbstractSelect;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Plural;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Types;
@@ -21,7 +22,9 @@ use EugeneErg\PoFormatterIcuI18nTranslator\Po\MessageSyntax;
 use EugeneErg\PoFormatterIcuI18nTranslator\Po\PoReader;
 use EugeneErg\PoFormatterIcuI18nTranslator\Po\PoString;
 
+use function array_fill;
 use function array_slice;
+use function array_unique;
 use function count;
 
 /**
@@ -35,10 +38,12 @@ use function count;
  *   with a previous msgid ("#|", msgmerge's guess from another text) or an empty one is none.
  *   On export a machine translation is written fuzzy, a person's without the flag.
  *
+ * A .po is brought up to date with its .pot as msgmerge does (formatOverTemplate()).
+ *
  * A PO file does not name its source language: it is given to the constructor, English by default.
  * The Language header is written as gettext writes it, "de_DE".
  */
-final readonly class PoFormatter implements MergingFormatterInterface
+final readonly class PoFormatter implements TemplateMergingFormatterInterface
 {
     /**
      * @param string $printf the flag of a new entry with arguments: "c-format", or "php-format" for PHP
@@ -214,6 +219,41 @@ final readonly class PoFormatter implements MergingFormatterInterface
         return implode("\n", $lines);
     }
 
+    /**
+     * Whether a comment line is a translator's ("# …"), which only the .po has.
+     */
+    private static function isTranslators(string $comment): bool
+    {
+        return $comment === '#' || str_starts_with($comment, '# ');
+    }
+
+    /**
+     * An entry of the template as the .po has it, as msgmerge writes it: the translator's comments and the
+     * translation of the .po; the notes, references and flags of the template; fuzzy, with its previous msgid,
+     * when the .po has it fuzzy.
+     *
+     * @param Closure(): int $forms the number of plural forms of the translation
+     */
+    private static function merged(Block $block, Entry $entry, Entry|null $own, Closure $forms): string
+    {
+        $fuzzy = $own?->isFuzzy() === true;
+        $flags = [...($fuzzy ? ['fuzzy'] : []), ...array_values(array_filter($entry->flags, static fn (string $flag): bool => $flag !== 'fuzzy'))];
+        $comments = [
+            ...array_filter($own === null ? [] : $own->comments, self::isTranslators(...)),
+            ...array_filter(self::comments($block), static fn (string $comment): bool => !self::isTranslators($comment) && !str_starts_with($comment, '#,') && !str_starts_with($comment, '#|')),
+            ...($flags === [] ? [] : ['#, ' . implode(', ', array_unique($flags))]),
+            ...($fuzzy ? array_filter($own->comments, static fn (string $comment): bool => str_starts_with($comment, '#|')) : []),
+        ];
+        $plural = $entry->msgidPlural !== null;
+        $msgstr = match (true) {
+            $own !== null && ($own->msgidPlural !== null) === $plural => $own->msgstr,
+            $plural => array_fill(0, $forms(), ''),
+            default => [''],
+        };
+
+        return implode("\n", [...$comments, ...$entry->head, ...self::msgstrLines($msgstr, $plural)]);
+    }
+
     private static function same(string $first, string $second): bool
     {
         return strtolower(str_replace('-', '_', $first)) === strtolower(str_replace('-', '_', $second));
@@ -361,6 +401,50 @@ final readonly class PoFormatter implements MergingFormatterInterface
         }
 
         return implode("\n\n", [...$texts, ...$obsolete]) . "\n";
+    }
+
+    /**
+     * The .po brought up to date with its .pot, as msgmerge does: the entries and their order are those of the
+     * template, and what it says of each (notes for translators, references, flags); the header, the translator's
+     * comments, the translations and their fuzzy flag are those of the .po, which keeps an entry no longer in the
+     * template as obsolete ("#~"). Then the translations of $file are written in, as formatOver() does.
+     */
+    public function formatOverTemplate(TranslationFile $file, string $base, string $template): string
+    {
+        $header = null;
+        $entries = [];
+        $kept = [];
+        $current = $this->reader->read($base);
+
+        foreach ($current as $block) {
+            match (true) {
+                $block->entry === null => $kept[] = $block->text(),
+                $block->entry->isHeader() => $header ??= $block->text(),
+                default => $entries[$block->entry->key()] = $block,
+            };
+        }
+
+        [$target] = $this->target($file);
+        $forms = static fn (): int => $target === null ? 2 : self::targetForms(self::headers($current), $target)->count;
+        $texts = [];
+
+        foreach ($this->reader->read($template) as $block) {
+            $entry = $block->entry;
+
+            if ($entry?->isHeader() === true) {
+                $header ??= $block->text();
+            } elseif ($entry !== null) {
+                $texts[] = self::merged($block, $entry, ($entries[$entry->key()] ?? null)?->entry, $forms);
+                unset($entries[$entry->key()]);
+            }
+        }
+
+        // the entries of the .po the template no longer has: formatOver() keeps them obsolete
+        foreach ($entries as $block) {
+            $texts[] = $block->text();
+        }
+
+        return $this->formatOver($file, implode("\n\n", [...($header === null ? [] : [$header]), ...$texts, ...$kept]) . "\n");
     }
 
     /**
