@@ -91,9 +91,12 @@ $po = $translator->updateFileFromTemplate('po', 'messages', file_get_contents('d
 - the entries and their order are those of the `.pot`, and so are their notes (`#.`), references (`#:`) and flags;
 - the header, a translator's comments (`# `), the translations and their `fuzzy` (with a previous `#| msgid`) are
   those of the `.po`;
-- an entry the `.pot` no longer has becomes obsolete (`#~`);
+- an entry the `.pot` no longer has becomes obsolete (`#~`); `POT-Creation-Date` is the `.pot`'s;
 - then the translations are written in as by `updateFile()`; an entry without one gets the plural forms of the
   language.
+
+The result is checked against GNU `msgmerge --previous` itself (`tests/fixtures/msgmerge`): the same file, but for
+the order of flags, which stays that of the `.pot`.
 
 [sync-icu-i18n-translator](https://github.com/EugeneErg/sync-icu-i18n-translator) does this for a pattern with a
 `.pot` of its own.

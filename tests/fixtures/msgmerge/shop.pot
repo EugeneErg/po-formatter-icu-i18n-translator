@@ -1,0 +1,43 @@
+# Copyright (C) 2026 Shop
+msgid ""
+msgstr ""
+"Project-Id-Version: Shop 1.0\n"
+"POT-Creation-Date: 2026-12-04 10:00+0000\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#. translators: greeting on the home page
+#: src/home.php:3 build/home.js:7
+msgid "Hello"
+msgstr ""
+
+#: src/cart.php:12
+#, php-format
+msgid "%d item"
+msgid_plural "%d items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/new.php:1
+msgid "New"
+msgstr ""
+
+#: src/menu.php:4
+msgctxt "menu"
+msgid "Open"
+msgstr ""
+
+#: src/menu.php:9
+msgctxt "door"
+msgid "Open"
+msgstr ""
+
+#: src/a.php:1
+#, php-format, no-c-format
+msgid "Flags %s"
+msgstr ""
+
+#: src/long.php:1
+msgid "A very long text that goes on and on and on, well past the seventy-nine columns gettext wraps at by default"
+msgstr ""
