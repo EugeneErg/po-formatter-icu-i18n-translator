@@ -220,6 +220,21 @@ final readonly class PoFormatter implements TemplateMergingFormatterInterface
     }
 
     /**
+     * The header of a .po with the POT-Creation-Date of its template, as msgmerge takes it.
+     *
+     * @param array<string, string> $headers of the .po
+     * @param array<string, string> $template the headers of the template
+     */
+    private static function dated(Block $block, array $headers, array $template): string
+    {
+        $date = $template['POT-Creation-Date'] ?? null;
+
+        return $date === null || ($headers['POT-Creation-Date'] ?? null) === $date
+            ? $block->text()
+            : self::headerBlock(self::comments($block), [...$headers, 'POT-Creation-Date' => $date]);
+    }
+
+    /**
      * Whether a comment line is a translator's ("# …"), which only the .po has.
      */
     private static function isTranslators(string $comment): bool
@@ -407,7 +422,8 @@ final readonly class PoFormatter implements TemplateMergingFormatterInterface
      * The .po brought up to date with its .pot, as msgmerge does: the entries and their order are those of the
      * template, and what it says of each (notes for translators, references, flags); the header, the translator's
      * comments, the translations and their fuzzy flag are those of the .po, which keeps an entry no longer in the
-     * template as obsolete ("#~"). Then the translations of $file are written in, as formatOver() does.
+     * template as obsolete ("#~"); POT-Creation-Date is the template's. Then the translations of $file are
+     * written in, as formatOver() does. The result is that of msgmerge --previous, but for the order of flags.
      */
     public function formatOverTemplate(TranslationFile $file, string $base, string $template): string
     {
@@ -415,11 +431,12 @@ final readonly class PoFormatter implements TemplateMergingFormatterInterface
         $entries = [];
         $kept = [];
         $current = $this->reader->read($base);
+        $blocks = $this->reader->read($template);
 
         foreach ($current as $block) {
             match (true) {
                 $block->entry === null => $kept[] = $block->text(),
-                $block->entry->isHeader() => $header ??= $block->text(),
+                $block->entry->isHeader() => $header ??= self::dated($block, self::headers($current), self::headers($blocks)),
                 default => $entries[$block->entry->key()] = $block,
             };
         }
@@ -428,7 +445,7 @@ final readonly class PoFormatter implements TemplateMergingFormatterInterface
         $forms = static fn (): int => $target === null ? 2 : self::targetForms(self::headers($current), $target)->count;
         $texts = [];
 
-        foreach ($this->reader->read($template) as $block) {
+        foreach ($blocks as $block) {
             $entry = $block->entry;
 
             if ($entry?->isHeader() === true) {
