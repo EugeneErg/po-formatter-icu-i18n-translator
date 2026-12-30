@@ -295,7 +295,7 @@ final class PoFormatterTest extends TestCase
         $written = $formatter->format($file);
 
         $this->assertStringContainsString("msgid \"Open\"\nmsgstr \"Открыть\"", $written);
-        $this->assertStringContainsString("msgid \"Open %s\"", $formatter->format(self::file(['100%' => 'Open {arg1}'], [])), 'a key that is no printf text');
+        $this->assertStringContainsString('msgid "Open %s"', $formatter->format(self::file(['100%' => 'Open {arg1}'], [])), 'a key that is no printf text');
         $this->expectException(PoException::class);
         $this->expectExceptionMessage('with keys of their own, as "menu.open"');
 
