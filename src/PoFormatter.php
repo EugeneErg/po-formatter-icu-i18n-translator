@@ -411,7 +411,7 @@ final readonly class PoFormatter implements TemplateMergingFormatterInterface
 
         foreach ($messages as $key => $message) {
             if (!isset($seen[$key])) {
-                $texts[] = $this->newEntry($key, $message, $translations?->children[$key] ?? null, $headers, $target);
+                $texts[] = $this->newEntry($key, $message, $translations?->children[$key] ?? null, $headers, $target, true);
             }
         }
 
@@ -542,12 +542,31 @@ final readonly class PoFormatter implements TemplateMergingFormatterInterface
     }
 
     /**
-     * @param array<string, string> $headers
+     * The msgid of a message: as its key has it when they say the same, "%1$s" or "%s".
+     *
+     * @param list<string> $flags
      */
-    private function newEntry(string $key, Message $source, FilePathContainer|Message|null $translated, array $headers, string|null $target): string
+    private function msgid(string $key, Types $text, array $flags): string
+    {
+        try {
+            $same = (string) $this->syntax->toIcu($key, $flags) === (string) $text;
+        } catch (PoException) {
+            $same = false; // a key that is not a text of the file
+        }
+
+        return $same ? $key : $this->syntax->fromIcu($text, $flags);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @param bool $update an entry of a file that is updated has to be found by its text the next time: a message with a
+     *                     key of its own, "menu.open" of a JSON file, would be a new entry every time, and what a person
+     *                     wrote in the file would go to the obsolete ones
+     */
+    private function newEntry(string $key, Message $source, FilePathContainer|Message|null $translated, array $headers, string|null $target, bool $update = false): string
     {
         // a PO entry is known by its text: the source text is its msgid, a context stays its context
-        [$msgctxt] = Entry::split($key);
+        [$msgctxt, $text] = Entry::split($key);
         $message = $source->types;
         $translation = $translated instanceof Message ? $translated->types : null;
         $msgid = $key;
@@ -570,12 +589,12 @@ final readonly class PoFormatter implements TemplateMergingFormatterInterface
             }
 
             if ($plural === null) {
-                $msgid = $this->syntax->fromIcu($message, $flags);
+                $msgid = $this->msgid($text, $message, $flags);
                 $lines[] = PoString::lines('msgid', $msgid);
                 $msgstr = $translation !== null && $target !== null ? $this->msgstr($translation, $flags, false, $headers, $target) : [''];
             } else {
                 $source = $this->sourceForms()->fromIcu($plural);
-                $msgid = $this->syntax->fromIcu($source[0] ?? $plural->other, $flags);
+                $msgid = $this->msgid($text, $source[0] ?? $plural->other, $flags);
                 $lines[] = PoString::lines('msgid', $msgid);
                 $lines[] = PoString::lines('msgid_plural', $this->syntax->fromIcu($source[1] ?? $plural->other, $flags));
                 $msgstr = $translation !== null && $target !== null
@@ -584,6 +603,10 @@ final readonly class PoFormatter implements TemplateMergingFormatterInterface
             }
         } catch (PoException $exception) {
             throw PoException::inEntry($msgid, $exception);
+        }
+
+        if ($update && $msgid !== $text) {
+            throw PoException::keyOfItsOwn($key);
         }
 
         return implode("\n", [...$lines, ...self::msgstrLines($msgstr, $plural !== null)]);

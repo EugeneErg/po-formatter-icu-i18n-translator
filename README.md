@@ -77,7 +77,10 @@ the same text. msgmerge's guesses (fuzzy with a previous `#| msgid`) are made fo
   `Plural-Forms` when the file has plurals;
 - entries no longer in the source become obsolete (`#~`), as `msgmerge` does; new ones are added after the last
   entry;
-- a file of another language is refused.
+- a file of another language is refused;
+- so are messages with keys of their own, `menu.open` of a JSON file: a PO entry is known by its text, so an update would
+  not find it again. `getFile()` writes such messages into a new file; to keep a `.po` up to date, keep its source in
+  gettext, or in a format whose keys are the texts (Markdown, Laravel's `lang/*.json`).
 
 ### From the `.pot`
 
