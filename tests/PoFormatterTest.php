@@ -284,6 +284,35 @@ final class PoFormatterTest extends TestCase
         );
     }
 
+    /**
+     * A JSON file has keys of its own: every update would add the entries anew and take away what people wrote.
+     */
+    #[Test]
+    public function aFileIsNotUpdatedFromMessagesWithKeysOfTheirOwn(): void
+    {
+        $file = self::file(['menu.open' => 'Open'], ['menu.open' => 'Открыть']);
+        $formatter = new PoFormatter();
+        $written = $formatter->format($file);
+
+        $this->assertStringContainsString("msgid \"Open\"\nmsgstr \"Открыть\"", $written);
+        $this->assertStringContainsString("msgid \"Open %s\"", $formatter->format(self::file(['100%' => 'Open {arg1}'], [])), 'a key that is no printf text');
+        $this->expectException(PoException::class);
+        $this->expectExceptionMessage('with keys of their own, as "menu.open"');
+
+        $formatter->formatOver($file, $written);
+    }
+
+    #[Test]
+    public function aNewEntryKeepsTheMsgidOfItsKey(): void
+    {
+        $file = self::file(["menu\x04Save %1\$s" => 'Save {arg1}', '100%' => '100%'], []);
+
+        $this->assertSame(
+            "msgid \"\"\nmsgstr \"Language: ru\\n\"\n\n#, c-format\nmsgctxt \"menu\"\nmsgid \"Save %1\$s\"\nmsgstr \"\"\n\nmsgid \"100%\"\nmsgstr \"\"\n",
+            (new PoFormatter())->formatOver($file, "msgid \"\"\nmsgstr \"Language: ru\\n\"\n"),
+        );
+    }
+
     #[Test]
     public function aFileIsBroughtUpToDateWithItsTemplateAsMsgmergeDoes(): void
     {

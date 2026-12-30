@@ -28,6 +28,11 @@ final class PoException extends RuntimeException implements TranslatorExceptionI
         return new self('A PO file has no form for ' . $what . '.', 0, $previous);
     }
 
+    public static function keyOfItsOwn(string $key): self
+    {
+        return new self('A PO file cannot be updated from messages with keys of their own, as "' . $key . '": its entries are known by their texts. Write a new one with getFile(), or keep the source in a PO file.');
+    }
+
     public static function inEntry(string $msgid, self $exception): self
     {
         return new self('msgid "' . $msgid . '": ' . $exception->getMessage(), 0, $exception);
